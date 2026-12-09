@@ -37,3 +37,7 @@ Download `WonderShield.apk` from the latest successful GitHub Actions run or Git
 ## Privacy
 
 DNS queries are sent over TLS to Cloudflare Family DNS to provide upstream filtering. The app itself does not upload browsing history. Review the resolver provider's privacy terms before use.
+
+## Build notes
+
+The initial CI run identified two Kotlin compilation errors; both have been corrected in the current source. CI is being rerun against the corrected commit.
