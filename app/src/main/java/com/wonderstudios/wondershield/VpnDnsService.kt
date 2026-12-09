@@ -75,7 +75,7 @@ class VpnDnsService : VpnService() {
         if (packet.size < 28 || (packet[0].toInt() ushr 4 and 15) != 4) return null
         val ihl = (packet[0].toInt() and 15) * 4
         if (ihl < 20 || packet.size < ihl + 8 || (packet[9].toInt() and 255) != 17) return null
-        if (!packet.copyOfRange(16, 20).contentEquals(byteArrayOf(10, 111, 222, 1))) return null
+        if (!packet.copyOfRange(16, 20).contentEquals(byteArrayOf(10.toByte(), 111.toByte(), 222.toByte(), 1.toByte()))) return null
         if (u16(packet, ihl + 2) != 53) return null
         val udpLength = u16(packet, ihl + 4)
         if (udpLength < 20 || packet.size < ihl + udpLength) return null
