@@ -121,7 +121,7 @@ class VpnDnsService : VpnService() {
             result[16 + i] = request[12 + i]
         }
         put16(result, 2, result.size)
-        result[8] = 64
+        result[8] = 64.toByte()
         result[10] = 0
         result[11] = 0
         val u = ihl

@@ -30,7 +30,7 @@ class BrowserActivity : Activity() {
         root.addView(TextView(this).apply { text = "WONDER SHIELD BROWSER"; textSize = 14f; setTextColor(Color.rgb(57, 217, 255)); setPadding(4, 8, 4, 12) })
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         address = EditText(this).apply {
-            hint = "Search or enter a website"; singleLine = true; imeOptions = EditorInfo.IME_ACTION_GO
+            hint = "Search or enter a website"; setSingleLine(true); imeOptions = EditorInfo.IME_ACTION_GO
             setTextColor(Color.WHITE); setHintTextColor(Color.LTGRAY); setBackgroundColor(Color.rgb(16, 30, 48))
             layoutParams = LinearLayout.LayoutParams(0, 52, 1f)
             setOnEditorActionListener { _, action, _ -> if (action == EditorInfo.IME_ACTION_GO) { navigate(); true } else false }
