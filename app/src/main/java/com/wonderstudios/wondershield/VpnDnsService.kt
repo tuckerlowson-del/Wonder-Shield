@@ -130,8 +130,8 @@ class VpnDnsService : VpnService() {
         result[u + 2] = request[u]
         result[u + 3] = request[u + 1]
         put16(result, u + 4, udpLength)
-        result[u + 6] = 0
-        result[u + 7] = 0
+        result[u + 6] = 0.toByte()
+        result[u + 7] = 0.toByte()
         dns.copyInto(result, u + 8)
         put16(result, 10, checksum(result, ihl))
         return result
