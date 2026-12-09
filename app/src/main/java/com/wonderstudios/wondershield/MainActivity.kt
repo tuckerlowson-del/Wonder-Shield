@@ -1,0 +1,84 @@
+package com.wonderstudios.wondershield
+
+import android.app.Activity
+import android.content.Intent
+import android.net.VpnService
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        DomainPolicy.load(this)
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme(
+                primary = Color(0xFF39D9FF), secondary = Color(0xFF8B7CFF),
+                background = Color(0xFF07111F), surface = Color(0xFF10243A)
+            )) {
+                var active by remember { mutableStateOf(VpnDnsService.isRunning) }
+                val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+                    if (it.resultCode == Activity.RESULT_OK) {
+                        ContextCompat.startForegroundService(this@MainActivity,
+                            Intent(this@MainActivity, VpnDnsService::class.java).setAction(VpnDnsService.ACTION_START))
+                        active = true
+                    }
+                }
+                Surface(Modifier.fillMaxSize(), color = Color(0xFF07111F)) {
+                    Column(Modifier.fillMaxSize().padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Text("WONDER STUDIOS", color = Color(0xFF39D9FF), style = MaterialTheme.typography.labelLarge)
+                        Text("Wonder Shield", color = Color.White, style = MaterialTheme.typography.headlineLarge)
+                        Text("Your digital space. Your control.", color = Color(0xFFB8C7D9))
+                        Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF10243A))) {
+                            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text(if (active) "PROTECTION ACTIVE" else "PROTECTION OFF",
+                                    color = if (active) Color(0xFF65E6B0) else Color(0xFFFFC66D),
+                                    style = MaterialTheme.typography.titleMedium)
+                                Text("Encrypted DNS filtering through Cloudflare Family DNS (1.1.1.3).", color = Color.White)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Maximum protection", color = Color.White)
+                                    Switch(checked = active, onCheckedChange = { enabled ->
+                                        if (enabled) {
+                                            val intent = VpnService.prepare(this@MainActivity)
+                                            if (intent == null) {
+                                                ContextCompat.startForegroundService(this@MainActivity,
+                                                    Intent(this@MainActivity, VpnDnsService::class.java).setAction(VpnDnsService.ACTION_START))
+                                                active = true
+                                            } else permission.launch(intent)
+                                        } else {
+                                            stopService(Intent(this@MainActivity, VpnDnsService::class.java))
+                                            active = false
+                                        }
+                                    })
+                                }
+                            }
+                        }
+                        Button(onClick = { startActivity(Intent(this@MainActivity, BrowserActivity::class.java)) },
+                            modifier = Modifier.fillMaxWidth()) { Text("Open Wonder Shield Browser") }
+                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF10243A))) {
+                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Protection layers", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                                Text("• DNS over TLS to Cloudflare Family", color = Color(0xFFCAD6E2))
+                                Text("• Local domain override list", color = Color(0xFFCAD6E2))
+                                Text("• Built-in browser navigation checks", color = Color(0xFFCAD6E2))
+                                Text("• Google SafeSearch query preference", color = Color(0xFFCAD6E2))
+                            }
+                        }
+                        Text("Android 8+ • One complete APK • No browsing-history upload", color = Color(0xFF8296AD), style = MaterialTheme.typography.bodySmall)
+                        Text("Apps using their own encrypted DNS, proxies or direct IP connections may bypass device DNS filtering.", color = Color(0xFF8296AD), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+    }
+}

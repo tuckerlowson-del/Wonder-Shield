@@ -1,0 +1,2 @@
+# Optional local domain overrides, one domain per line.
+# Adult-domain classification is provided upstream by Cloudflare Family DNS.
