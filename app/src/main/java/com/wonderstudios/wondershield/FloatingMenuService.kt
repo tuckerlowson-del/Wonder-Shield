@@ -2,6 +2,8 @@ package com.wonderstudios.wondershield
 
 import android.app.Service
 import android.content.Intent
+import android.net.VpnService
+import androidx.core.content.ContextCompat
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -52,6 +54,20 @@ class FloatingMenuService : Service() {
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    private fun activateProtection() {
+        if (VpnDnsService.isRunning) {
+            startService(Intent(this, VpnDnsService::class.java).setAction(VpnDnsService.ACTION_STOP))
+            Toast.makeText(this, "Protection turned off.", Toast.LENGTH_SHORT).show()
+        } else if (VpnService.prepare(this) == null) {
+            ContextCompat.startForegroundService(this,
+                Intent(this, VpnDnsService::class.java).setAction(VpnDnsService.ACTION_START))
+            Toast.makeText(this, "Protection is starting.", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(this, "Approve VPN permission in Wonder Shield to enable protection.", Toast.LENGTH_LONG).show()
+            launchMain()
+        }
+    }
 
     private fun launchMain() {
         val i = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -163,7 +179,12 @@ class FloatingMenuService : Service() {
                             kotlin.math.abs(diff)
                         } ?: 5
                         when (index) {
-                            0, 1, 4 -> launchMain()
+                            0 -> activateProtection()
+                            1 -> {
+                                if (!VpnDnsService.isRunning) activateProtection()
+                                else Toast.makeText(this@FloatingMenuService, "Protection is already active.", Toast.LENGTH_SHORT).show()
+                            }
+                            4 -> launchMain()
                             2 -> startActivity(Intent(this@FloatingMenuService, BrowserActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                             3 -> Toast.makeText(this@FloatingMenuService,
                                 if (VpnDnsService.isRunning) "Protection is active. Browsing history stays on this device." else "Protection is currently off.",

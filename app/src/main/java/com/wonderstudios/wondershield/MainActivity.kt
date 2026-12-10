@@ -70,8 +70,7 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxWidth()) { Text("Open Wonder Shield Browser") }
                         Button(onClick = {
                             if (Settings.canDrawOverlays(this@MainActivity)) {
-                                ContextCompat.startForegroundService(this@MainActivity,
-                                    Intent(this@MainActivity, FloatingMenuService::class.java))
+                                startService(Intent(this@MainActivity, FloatingMenuService::class.java))
                                 overlayEnabled = true
                             } else {
                                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
