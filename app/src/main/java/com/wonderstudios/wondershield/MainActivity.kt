@@ -44,9 +44,9 @@ class MainActivity : ComponentActivity() {
                                 Text(if (active) "PROTECTION ACTIVE" else "PROTECTION OFF",
                                     color = if (active) Color(0xFF65E6B0) else Color(0xFFFFC66D),
                                     style = MaterialTheme.typography.titleMedium)
-                                Text("Encrypted DNS filtering through Cloudflare Family DNS (1.1.1.3).", color = Color.White)
+                                Text("Encrypted DNS filtering through Cloudflare Family DNS.", color = Color.White)
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Maximum protection", color = Color.White)
+                                    Text("DNS filtering", color = Color.White)
                                     Switch(checked = active, onCheckedChange = { enabled ->
                                         if (enabled) {
                                             val intent = VpnService.prepare(this@MainActivity)
@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
                                                 active = true
                                             } else permission.launch(intent)
                                         } else {
-                                            stopService(Intent(this@MainActivity, VpnDnsService::class.java))
+                                            startService(Intent(this@MainActivity, VpnDnsService::class.java).setAction(VpnDnsService.ACTION_STOP))
                                             active = false
                                         }
                                     })
@@ -68,14 +68,14 @@ class MainActivity : ComponentActivity() {
                         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF10243A))) {
                             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("Protection layers", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                                Text("• DNS over TLS to Cloudflare Family", color = Color(0xFFCAD6E2))
+                                Text("• Cloudflare Family DNS over TLS with secondary resolver retry", color = Color(0xFFCAD6E2))
                                 Text("• Local domain override list", color = Color(0xFFCAD6E2))
-                                Text("• Built-in browser navigation checks", color = Color(0xFFCAD6E2))
-                                Text("• Google SafeSearch query preference", color = Color(0xFFCAD6E2))
+                                Text("• Browser navigation and subresource domain checks", color = Color(0xFFCAD6E2))
+                                Text("• Google SafeSearch preference and Android Safe Browsing", color = Color(0xFFCAD6E2))
                             }
                         }
-                        Text("Android 8+ • One complete APK • No browsing-history upload", color = Color(0xFF8296AD), style = MaterialTheme.typography.bodySmall)
-                        Text("Apps using their own encrypted DNS, proxies or direct IP connections may bypass device DNS filtering.", color = Color(0xFF8296AD), style = MaterialTheme.typography.bodySmall)
+                        Text("Android 8+ • One APK • No browsing-history upload", color = Color(0xFF8296AD), style = MaterialTheme.typography.bodySmall)
+                        Text("Limitations: apps using private encrypted DNS, proxies, direct IPs, or other bypass routes may not be filtered. IPv6 DNS and DNS-over-TCP are not yet handled.", color = Color(0xFF8296AD), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }

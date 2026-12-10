@@ -19,7 +19,14 @@ object DomainPolicy {
     }
 
     fun isBlocked(host: String): Boolean {
-        val value = host.trimEnd('.').lowercase(Locale.ROOT)
-        return value.isNotBlank() && blocked.any { value == it || value.endsWith(".$it") }
+        var value = host.trim().trimEnd('.').lowercase(Locale.ROOT)
+        if (value.isBlank()) return false
+        while (value.isNotEmpty()) {
+            if (blocked.contains(value)) return true
+            val dot = value.indexOf('.')
+            if (dot < 0) break
+            value = value.substring(dot + 1)
+        }
+        return false
     }
 }

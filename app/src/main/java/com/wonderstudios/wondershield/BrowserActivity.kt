@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -50,6 +51,13 @@ class BrowserActivity : Activity() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = intercept(request.url)
             @Suppress("DEPRECATION")
             override fun shouldOverrideUrlLoading(view: WebView, url: String) = intercept(Uri.parse(url))
+
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                if (DomainPolicy.isBlocked(request.url.host.orEmpty())) {
+                    return WebResourceResponse("text/plain", "UTF-8", null)
+                }
+                return super.shouldInterceptRequest(view, request)
+            }
         }
         root.addView(bar)
         root.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))

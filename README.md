@@ -2,21 +2,26 @@
 
 Wonder Shield is a single-APK Android application by Wonder Studios for DNS-based adult-content filtering, with an integrated browser.
 
-## Implemented foundation
+## Current implementation
 
 - Android 8.0+ (API 26+) Kotlin application.
-- One application package and one installable APK.
-- DNS-only Android VPN that forwards IPv4 UDP DNS requests over DNS-over-TLS to Cloudflare Family DNS (1.1.1.3 / family.cloudflare-dns.com).
+- One installable APK.
+- DNS-only Android VPN; ordinary app traffic is not routed through a VPN server.
+- IPv4 UDP DNS queries are sent over DNS-over-TLS to Cloudflare Family DNS.
+- Secondary Cloudflare Family resolver retry if the primary resolver fails.
+- A DNS SERVFAIL response is returned if both upstream resolvers are unavailable, rather than silently dropping the lookup.
 - Optional local domain suffix overrides in `app/src/main/assets/blocked-domains.txt`.
-- Integrated WebView browser with Safe Browsing, third-party cookies disabled, mixed-content blocking, and Google SafeSearch query preference.
+- Integrated WebView browser with Android Safe Browsing, third-party cookies disabled, mixed-content blocking, SafeSearch query preference, and local domain checks for navigation and subresources.
 - No browsing-history upload or advertising SDK.
 - GitHub Actions builds and uploads one `WonderShield.apk`.
 
 ## Important limitations
 
-No app can guarantee every explicit page or item is blocked. This implementation filters IPv4 UDP DNS requests that use the Android system resolver. Apps or browsers using their own encrypted DNS, proxies, direct IP connections, DNS-over-HTTPS, or other network paths may bypass it. IPv6 DNS, DNS-over-TCP and browser-specific bypass behavior require additional testing. The built-in browser's local override list starts empty and relies on the filtered system resolver for upstream adult-domain classification. The app does not decrypt HTTPS traffic.
+This is DNS-based filtering, not a full traffic-inspection VPN. It does not decrypt HTTPS traffic and cannot guarantee that every explicit page or item is blocked. Apps or browsers using their own encrypted DNS, proxies, direct IP connections, or other network paths may bypass device DNS filtering. The current TUN handler supports IPv4 UDP DNS only; IPv6 DNS and DNS-over-TCP are not implemented. The local browser domain override list is optional and starts empty; upstream domain classification is provided by Cloudflare Family DNS. SafeSearch is requested for Google searches but cannot force every search provider or app to use a safe mode.
 
-The VPN uses Android's standard user-approved VPN permission. Only one ordinary VPN can be active at a time.
+The VPN does not increase internet bandwidth. It only handles DNS lookups; real download and streaming speed remain limited by the phone, Wi-Fi, ISP, and destination server. It does not provide a 5–9 Gbps VPN tunnel.
+
+Only one ordinary Android VPN can be active at a time. Android requires the user to approve the VPN connection.
 
 ## Build
 
@@ -36,8 +41,4 @@ Download `WonderShield.apk` from the latest successful GitHub Actions run or Git
 
 ## Privacy
 
-DNS queries are sent over TLS to Cloudflare Family DNS to provide upstream filtering. The app itself does not upload browsing history. Review the resolver provider's privacy terms before use.
-
-## Build notes
-
-The initial CI run identified two Kotlin compilation errors; both have been corrected in the current source. CI is being rerun against the corrected commit.
+DNS queries are sent over TLS to Cloudflare Family DNS for upstream filtering. The app itself does not upload browsing history. Review Cloudflare's resolver privacy terms before use.

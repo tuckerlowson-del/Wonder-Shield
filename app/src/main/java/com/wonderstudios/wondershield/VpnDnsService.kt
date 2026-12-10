@@ -18,7 +18,10 @@ import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
-/** DNS-only VPN. Only 10.111.222.1/32 is routed into this TUN; other traffic is untouched. */
+/**
+ * DNS-only filtering VPN. Only the virtual DNS endpoint is routed into the TUN;
+ * ordinary app traffic remains on Android's normal network route.
+ */
 class VpnDnsService : VpnService() {
     private var tun: ParcelFileDescriptor? = null
     private val running = AtomicBoolean(false)
@@ -40,9 +43,14 @@ class VpnDnsService : VpnService() {
         if (running.get()) return
         val fd = Builder().setSession("Wonder Shield").setMtu(1500)
             .addAddress("10.111.222.2", 32)
-            .addDnsServer("10.111.222.1")
-            .addRoute("10.111.222.1", 32)
-            .establish() ?: run { stopSelf(); return }
+            .addDnsServer(DNS_GATEWAY)
+            .addRoute(DNS_GATEWAY, 32)
+            .establish() ?: run {
+                isRunning = false
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return
+            }
         tun = fd
         running.set(true)
         isRunning = true
@@ -57,14 +65,14 @@ class VpnDnsService : VpnService() {
             while (running.get()) {
                 val size = input.read(buffer)
                 if (size <= 0) continue
-                val response = processIpv4UdpDns(buffer.copyOf(size))
+                val response = runCatching { processIpv4UdpDns(buffer.copyOf(size)) }.getOrNull()
                 if (response != null && running.get()) {
                     output.write(response)
                     output.flush()
                 }
             }
         } catch (_: Exception) {
-            // Android can close the TUN on VPN revocation or network teardown.
+            // TUN closure is expected when Android revokes or replaces the VPN.
         } finally {
             running.set(false)
             isRunning = false
@@ -72,44 +80,69 @@ class VpnDnsService : VpnService() {
     }
 
     private fun processIpv4UdpDns(packet: ByteArray): ByteArray? {
-        if (packet.size < 28 || (packet[0].toInt() ushr 4 and 15) != 4) return null
+        if (packet.size < 28 || ((packet[0].toInt() ushr 4) and 15) != 4) return null
         val ihl = (packet[0].toInt() and 15) * 4
         if (ihl < 20 || packet.size < ihl + 8 || (packet[9].toInt() and 255) != 17) return null
-        if (!packet.copyOfRange(16, 20).contentEquals(byteArrayOf(10.toByte(), 111.toByte(), 222.toByte(), 1.toByte()))) return null
+        if (!packet.copyOfRange(16, 20).contentEquals(DNS_GATEWAY_BYTES)) return null
         if (u16(packet, ihl + 2) != 53) return null
         val udpLength = u16(packet, ihl + 4)
         if (udpLength < 20 || packet.size < ihl + udpLength) return null
         val query = packet.copyOfRange(ihl + 8, ihl + udpLength)
-        if (query.size < 12) return null
-        val answer = forwardDnsOverTls(query)
+        if (query.size !in 12..4096 || (query[2].toInt() and 0x80) != 0) return null
+
+        // Retry the secondary Family endpoint if the primary resolver is unavailable.
+        val answer = try {
+            forwardDnsOverTls(query, PRIMARY_DNS)
+        } catch (_: Exception) {
+            try {
+                forwardDnsOverTls(query, SECONDARY_DNS)
+            } catch (_: Exception) {
+                servfail(query)
+            }
+        }
         return buildResponse(packet, ihl, answer)
     }
 
-    private fun forwardDnsOverTls(query: ByteArray): ByteArray {
+    private fun forwardDnsOverTls(query: ByteArray, address: String): ByteArray {
         val raw = Socket()
-        check(protect(raw)) { "Could not protect upstream DNS socket" }
-        raw.connect(InetSocketAddress("1.1.1.3", 853), 6000)
-        raw.soTimeout = 6000
-        val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory)
-            .createSocket(raw, "family.cloudflare-dns.com", 853, true) as SSLSocket
-        ssl.soTimeout = 6000
-        val parameters = ssl.sslParameters
-        parameters.serverNames = listOf(SNIHostName("family.cloudflare-dns.com"))
-        parameters.endpointIdentificationAlgorithm = "HTTPS"
-        ssl.sslParameters = parameters
-        ssl.startHandshake()
+        check(protect(raw)) { "Could not protect upstream DNS socket from VPN routing" }
         try {
-            val output = DataOutputStream(ssl.outputStream)
-            output.writeShort(query.size)
-            output.write(query)
-            output.flush()
-            val input = DataInputStream(ssl.inputStream)
-            val length = input.readUnsignedShort()
-            require(length in 12..4096)
-            return ByteArray(length).also { input.readFully(it) }
+            raw.connect(InetSocketAddress(address, 853), CONNECT_TIMEOUT_MS)
+            raw.soTimeout = READ_TIMEOUT_MS
+            val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+                .createSocket(raw, TLS_HOST, 853, true) as SSLSocket
+            try {
+                ssl.soTimeout = READ_TIMEOUT_MS
+                ssl.sslParameters = ssl.sslParameters.apply {
+                    serverNames = listOf(SNIHostName(TLS_HOST))
+                    endpointIdentificationAlgorithm = "HTTPS"
+                }
+                ssl.startHandshake()
+                val output = DataOutputStream(ssl.outputStream)
+                output.writeShort(query.size)
+                output.write(query)
+                output.flush()
+                val input = DataInputStream(ssl.inputStream)
+                val length = input.readUnsignedShort()
+                require(length in 12..4096) { "Invalid DNS-over-TLS response length" }
+                return ByteArray(length).also { input.readFully(it) }
+            } finally {
+                ssl.close()
+            }
         } finally {
-            ssl.close()
+            runCatching { raw.close() }
         }
+    }
+
+    /** A valid DNS SERVFAIL response prevents an upstream timeout from silently hanging lookups. */
+    private fun servfail(query: ByteArray): ByteArray {
+        val response = query.copyOf()
+        response[2] = ((response[2].toInt() and 1) or 0x80).toByte() // QR, preserve RD
+        response[3] = ((response[3].toInt() and 0x70) or 0x80 or 0x02).toByte() // RA + SERVFAIL
+        response[6] = 0; response[7] = 0
+        response[8] = 0; response[9] = 0
+        response[10] = 0; response[11] = 0
+        return response
     }
 
     private fun buildResponse(request: ByteArray, ihl: Int, dns: ByteArray): ByteArray {
@@ -122,16 +155,12 @@ class VpnDnsService : VpnService() {
         }
         put16(result, 2, result.size)
         result[8] = 64.toByte()
-        result[10] = 0
-        result[11] = 0
+        result[10] = 0; result[11] = 0
         val u = ihl
-        result[u] = request[u + 2]
-        result[u + 1] = request[u + 3]
-        result[u + 2] = request[u]
-        result[u + 3] = request[u + 1]
+        result[u] = request[u + 2]; result[u + 1] = request[u + 3]
+        result[u + 2] = request[u]; result[u + 3] = request[u + 1]
         put16(result, u + 4, udpLength)
-        result[u + 6] = 0.toByte()
-        result[u + 7] = 0.toByte()
+        result[u + 6] = 0; result[u + 7] = 0 // IPv4 UDP checksum may be zero.
         dns.copyInto(result, u + 8)
         put16(result, 10, checksum(result, ihl))
         return result
@@ -140,7 +169,7 @@ class VpnDnsService : VpnService() {
     private fun checksum(data: ByteArray, length: Int): Int {
         var sum = 0L
         var i = 0
-        while (i < length) {
+        while (i + 1 < length) {
             sum += (((data[i].toInt() and 255) shl 8) or (data[i + 1].toInt() and 255)).toLong()
             i += 2
         }
@@ -175,7 +204,7 @@ class VpnDnsService : VpnService() {
     private fun notification(): Notification {
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID) else Notification.Builder(this)
         return builder.setContentTitle("Wonder Shield is active")
-            .setContentText("Encrypted adult-content DNS filtering is running")
+            .setContentText("DNS content filtering is running")
             .setSmallIcon(android.R.drawable.ic_lock_lock).setOngoing(true).build()
     }
 
@@ -184,6 +213,13 @@ class VpnDnsService : VpnService() {
         const val ACTION_STOP = "com.wonderstudios.wondershield.STOP"
         private const val CHANNEL_ID = "wonder_shield_protection"
         private const val NOTIFICATION_ID = 4107
+        private const val DNS_GATEWAY = "10.111.222.1"
+        private val DNS_GATEWAY_BYTES = byteArrayOf(10, 111, 222, 1)
+        private const val PRIMARY_DNS = "1.1.1.3"
+        private const val SECONDARY_DNS = "1.0.0.3"
+        private const val TLS_HOST = "family.cloudflare-dns.com"
+        private const val CONNECT_TIMEOUT_MS = 5000
+        private const val READ_TIMEOUT_MS = 5000
         @Volatile var isRunning = false
             private set
     }
