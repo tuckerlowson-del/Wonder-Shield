@@ -214,7 +214,7 @@ class VpnDnsService : VpnService() {
         private const val CHANNEL_ID = "wonder_shield_protection"
         private const val NOTIFICATION_ID = 4107
         private const val DNS_GATEWAY = "10.111.222.1"
-        private val DNS_GATEWAY_BYTES = byteArrayOf(10, 111, 222, 1).map { it.toByte() }.toByteArray()
+        private val DNS_GATEWAY_BYTES = byteArrayOf(10.toByte(), 111.toByte(), 222.toByte(), 1.toByte())
         private const val PRIMARY_DNS = "1.1.1.3"
         private const val SECONDARY_DNS = "1.0.0.3"
         private const val TLS_HOST = "family.cloudflare-dns.com"
