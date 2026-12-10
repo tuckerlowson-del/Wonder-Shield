@@ -1,0 +1,181 @@
+package com.wonderstudios.wondershield
+
+import android.app.Service
+import android.content.Intent
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.PixelFormat
+import android.os.IBinder
+import android.provider.Settings
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.Toast
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+
+class FloatingMenuService : Service() {
+    private lateinit var windowManager: WindowManager
+    private var menuView: RadialMenuView? = null
+    private lateinit var params: WindowManager.LayoutParams
+
+    override fun onCreate() {
+        super.onCreate()
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Allow Wonder Shield to display over other apps first.", Toast.LENGTH_LONG).show()
+            stopSelf()
+            return
+        }
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        menuView = RadialMenuView()
+        params = WindowManager.LayoutParams(
+            dp(64), dp(64), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = dp(18); y = dp(180) }
+        windowManager.addView(menuView, params)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        menuView?.let { runCatching { windowManager.removeView(it) } }
+        menuView = null
+        super.onDestroy()
+    }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    private fun launchMain() {
+        val i = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        startActivity(i)
+    }
+
+    private inner class RadialMenuView : View(this@FloatingMenuService) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private var expanded = false
+        private var downX = 0f
+        private var downY = 0f
+        private var startX = 0
+        private var startY = 0
+        private var dragged = false
+        private val labels = arrayOf("Protection", "Block now", "Safe browse", "Report", "Settings", "Close")
+        private val angles = doubleArrayOf(-90.0, -30.0, 30.0, 90.0, 150.0, 210.0)
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val d = resources.displayMetrics.density
+            if (!expanded) {
+                paint.color = Color.rgb(20, 39, 62)
+                canvas.drawCircle(width / 2f, height / 2f, 28f * d, paint)
+                paint.color = Color.rgb(57, 217, 255)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 3f * d
+                canvas.drawCircle(width / 2f, height / 2f, 28f * d, paint)
+                paint.style = Paint.Style.FILL
+                paint.color = Color.WHITE
+                paint.textAlign = Paint.Align.CENTER
+                paint.typeface = Typeface.create("sans-serif", Typeface.BOLD)
+                paint.textSize = 16f * d
+                canvas.drawText("W", width / 2f, height / 2f + 6f * d, paint)
+                return
+            }
+            val cx = width / 2f
+            val cy = height / 2f
+            paint.color = 0xDD07111F.toInt()
+            canvas.drawCircle(cx, cy, 132f * d, paint)
+            for (i in labels.indices) {
+                val a = Math.toRadians(angles[i])
+                val x = cx + cos(a).toFloat() * 91f * d
+                val y = cy + sin(a).toFloat() * 91f * d
+                paint.color = if (i == 5) Color.rgb(105, 115, 132) else Color.rgb(22, 54, 78)
+                canvas.drawCircle(x, y, 34f * d, paint)
+                paint.color = Color.rgb(57, 217, 255)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 2f * d
+                canvas.drawCircle(x, y, 34f * d, paint)
+                paint.style = Paint.Style.FILL
+                paint.color = Color.WHITE
+                paint.textAlign = Paint.Align.CENTER
+                paint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                paint.textSize = 9f * d
+                val words = labels[i].split(" ")
+                if (words.size == 1) canvas.drawText(words[0], x, y + 3f * d, paint)
+                else {
+                    canvas.drawText(words[0], x, y - 2f * d, paint)
+                    canvas.drawText(words.drop(1).joinToString(" "), x, y + 10f * d, paint)
+                }
+            }
+            paint.color = Color.rgb(57, 217, 255)
+            canvas.drawCircle(cx, cy, 29f * d, paint)
+            paint.color = Color.rgb(7, 17, 31)
+            paint.textSize = 14f * d
+            paint.textAlign = Paint.Align.CENTER
+            canvas.drawText("WS", cx, cy + 5f * d, paint)
+        }
+
+        private fun resize(open: Boolean) {
+            expanded = open
+            params.width = dp(if (open) 280 else 64)
+            params.height = dp(if (open) 280 else 64)
+            if (open) { params.x = (params.x - dp(108)).coerceAtLeast(0); params.y = (params.y - dp(108)).coerceAtLeast(0) }
+            else { params.x = (params.x + dp(108)).coerceAtLeast(0); params.y = (params.y + dp(108)).coerceAtLeast(0) }
+            windowManager.updateViewLayout(this, params)
+            invalidate()
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX; downY = event.rawY
+                    startX = params.x; startY = params.y; dragged = false
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - downX).toInt()
+                    val dy = (event.rawY - downY).toInt()
+                    if (!expanded && (kotlin.math.abs(dx) > dp(5) || kotlin.math.abs(dy) > dp(5))) dragged = true
+                    if (!expanded && dragged) {
+                        params.x = (startX + dx).coerceAtLeast(0)
+                        params.y = (startY + dy).coerceAtLeast(0)
+                        windowManager.updateViewLayout(this, params)
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!expanded) {
+                        if (!dragged) resize(true)
+                    } else {
+                        val cx = width / 2f; val cy = height / 2f
+                        val dx = event.x - cx; val dy = event.y - cy
+                        val distance = kotlin.math.sqrt(dx * dx + dy * dy) / resources.displayMetrics.density
+                        if (distance < 35f || distance > 132f) { resize(false); return true }
+                        val angle = Math.toDegrees(atan2(dy, dx).toDouble())
+                        val index = angles.indices.minByOrNull { i ->
+                            val diff = ((angle - angles[i] + 540.0) % 360.0) - 180.0
+                            kotlin.math.abs(diff)
+                        } ?: 5
+                        when (index) {
+                            0, 1, 4 -> launchMain()
+                            2 -> startActivity(Intent(this@FloatingMenuService, BrowserActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            3 -> Toast.makeText(this@FloatingMenuService,
+                                if (VpnDnsService.isRunning) "Protection is active. Browsing history stays on this device." else "Protection is currently off.",
+                                Toast.LENGTH_LONG).show()
+                            5 -> { resize(false); return true }
+                        }
+                        resize(false)
+                    }
+                    return true
+                }
+            }
+            return true
+        }
+    }
+}
