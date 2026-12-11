@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -31,6 +33,16 @@ class MainActivity : ComponentActivity() {
                 var active by remember { mutableStateOf(VpnDnsService.isRunning) }
                 var overlayEnabled by remember { mutableStateOf(Settings.canDrawOverlays(this@MainActivity)) }
                 var stats by remember { mutableStateOf(BlockStats.snapshot(this@MainActivity)) }
+                var customDomain by remember { mutableStateOf("") }
+                var personalDomains by remember { mutableStateOf(DomainPolicy.personalDomains()) }
+                DisposableEffect(Unit) {
+                    val prefs = getSharedPreferences("wonder_shield_block_stats", MODE_PRIVATE)
+                    val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+                        stats = BlockStats.snapshot(this@MainActivity)
+                    }
+                    prefs.registerOnSharedPreferenceChangeListener(listener)
+                    onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+                }
                 val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
                     if (it.resultCode == Activity.RESULT_OK) {
                         ContextCompat.startForegroundService(this@MainActivity,
@@ -100,12 +112,30 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF10243A))) {
+                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Personal block list", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                                Text("Add domains you want Wonder Shield to block in DNS filtering and its browser.", color = Color(0xFFB8C7D9), style = MaterialTheme.typography.bodySmall)
+                                OutlinedTextField(value = customDomain, onValueChange = { customDomain = it },
+                                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                                    label = { Text("Domain, e.g. example.com") })
+                                Button(onClick = {
+                                    if (DomainPolicy.addPersonalDomain(this@MainActivity, customDomain)) {
+                                        personalDomains = DomainPolicy.personalDomains()
+                                        customDomain = ""
+                                    }
+                                }, enabled = customDomain.isNotBlank()) { Text("Add to block list") }
+                                Text(if (personalDomains.isEmpty()) "No personal domains added yet." else "Blocked domains: " + personalDomains.sorted().joinToString(", "),
+                                    color = Color(0xFFB8C7D9), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF10243A))) {
                             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("Protection layers", color = Color.White, style = MaterialTheme.typography.titleMedium)
                                 Text("• Cloudflare Family DNS over TLS with resolver fallback", color = Color(0xFFCAD6E2))
                                 Text("• Local domain override list", color = Color(0xFFCAD6E2))
                                 Text("• Browser navigation and subresource domain checks", color = Color(0xFFCAD6E2))
-                                Text("• Google SafeSearch preference and Android Safe Browsing", color = Color(0xFFCAD6E2))
+                                Text("• Google SafeSearch is requested for searches in the built-in browser", color = Color(0xFFCAD6E2))
+                                Text("• Cloudflare Family DNS adds network-level adult-domain filtering", color = Color(0xFFCAD6E2))
                             }
                         }
                         Text("Android 8+ • One APK • No browsing-history upload", color = Color(0xFF8296AD), style = MaterialTheme.typography.bodySmall)

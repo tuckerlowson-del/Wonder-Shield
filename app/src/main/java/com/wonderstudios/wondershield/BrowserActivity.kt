@@ -68,14 +68,14 @@ class BrowserActivity : Activity() {
         root.addView(bar)
         root.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
-        web.loadUrl("https://www.google.com/?safe=active")
+        web.loadUrl("https://www.google.com/search?safe=active")
     }
 
     private fun navigate() {
         val raw = address.text.toString().trim()
         if (raw.isBlank()) return
         val target = if (raw.contains(' ') || (!raw.contains('.') && !raw.startsWith("http"))) {
-            "https://www.google.com/search?q=" + URLEncoder.encode(raw, "UTF-8") + "&safe=active"
+            "https://www.google.com/search?safe=active&q=" + URLEncoder.encode(raw, "UTF-8")
         } else if (raw.startsWith("http://") || raw.startsWith("https://")) raw else "https://$raw"
         val uri = Uri.parse(target)
         if (DomainPolicy.isBlocked(uri.host.orEmpty())) showBlocked() else { address.setText(target); web.loadUrl(target) }
