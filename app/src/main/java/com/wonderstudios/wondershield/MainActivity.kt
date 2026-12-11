@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
             )) {
                 var active by remember { mutableStateOf(VpnDnsService.isRunning) }
                 var overlayEnabled by remember { mutableStateOf(Settings.canDrawOverlays(this@MainActivity)) }
+                var stats by remember { mutableStateOf(BlockStats.snapshot(this@MainActivity)) }
                 val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
                     if (it.resultCode == Activity.RESULT_OK) {
                         ContextCompat.startForegroundService(this@MainActivity,
@@ -72,7 +73,7 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxWidth()) { Text("Open Wonder Shield Browser") }
                         Button(onClick = {
                             if (Settings.canDrawOverlays(this@MainActivity)) {
-                                startService(Intent(this@MainActivity, FloatingMenuService::class.java))
+                                ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, FloatingMenuService::class.java))
                                 overlayEnabled = true
                             } else {
                                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -83,6 +84,21 @@ class MainActivity : ComponentActivity() {
                         }
                         Text("The floating circle opens a six-option radial menu above other apps. Android will ask you to allow display over other apps.",
                             color = Color(0xFFB8C7D9), style = MaterialTheme.typography.bodySmall)
+                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF10243A))) {
+                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Protection statistics", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Column { Text("Sites blocked", color = Color(0xFFB8C7D9)); Text(stats.sitesBlocked.toString(), color = Color.White, style = MaterialTheme.typography.headlineMedium) }
+                                    Column { Text("Ad domains", color = Color(0xFFB8C7D9)); Text(stats.adsBlocked.toString(), color = Color.White, style = MaterialTheme.typography.headlineMedium) }
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Column { Text("Other requests", color = Color(0xFFB8C7D9)); Text(stats.otherRequestsBlocked.toString(), color = Color.White, style = MaterialTheme.typography.headlineMedium) }
+                                    Column { Text("Total events", color = Color(0xFFB8C7D9)); Text(stats.totalBlocked.toString(), color = Color.White, style = MaterialTheme.typography.headlineMedium) }
+                                }
+                                Text("Counts are local to this device. DNS filtering can count domains, not identify every item blocked inside other apps.", color = Color(0xFF8296AD), style = MaterialTheme.typography.bodySmall)
+                                OutlinedButton(onClick = { stats = BlockStats.snapshot(this@MainActivity) }) { Text("Refresh statistics") }
+                            }
+                        }
                         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF10243A))) {
                             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("Protection layers", color = Color.White, style = MaterialTheme.typography.titleMedium)
@@ -98,6 +114,13 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (Settings.canDrawOverlays(this)) {
+            ContextCompat.startForegroundService(this, Intent(this, FloatingMenuService::class.java))
         }
     }
 }

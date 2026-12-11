@@ -1,6 +1,10 @@
 package com.wonderstudios.wondershield
 
 import android.app.Service
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
 import android.content.Intent
 import android.net.VpnService
 import androidx.core.content.ContextCompat
@@ -28,6 +32,15 @@ class FloatingMenuService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        createNotificationChannel()
+        val notification = if (Build.VERSION.SDK_INT >= 26)
+            Notification.Builder(this, "wonder_shield_overlay").setContentTitle("Wonder Shield")
+                .setContentText("Floating protection control is active")
+                .setSmallIcon(android.R.drawable.ic_lock_lock).setOngoing(true).build()
+        else Notification.Builder(this).setContentTitle("Wonder Shield")
+            .setContentText("Floating protection control is active")
+            .setSmallIcon(android.R.drawable.ic_lock_lock).setOngoing(true).build()
+        startForeground(4108, notification)
         if (!Settings.canDrawOverlays(this)) {
             Toast.makeText(this, "Allow Wonder Shield to display over other apps first.", Toast.LENGTH_LONG).show()
             stopSelf()
@@ -40,7 +53,18 @@ class FloatingMenuService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.START; x = dp(18); y = dp(180) }
-        windowManager.addView(menuView, params)
+        runCatching { windowManager.addView(menuView, params) }.onFailure {
+            Toast.makeText(this, "Wonder Shield could not display its floating menu. Check Display over other apps permission.", Toast.LENGTH_LONG).show()
+            stopSelf()
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel("wonder_shield_overlay", "Wonder Shield floating control", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY

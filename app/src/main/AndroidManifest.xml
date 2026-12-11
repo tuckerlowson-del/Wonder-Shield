@@ -14,6 +14,8 @@
             <intent-filter><action android:name="android.net.VpnService"/></intent-filter>
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Device-wide DNS content filtering VPN"/>
         </service>
-        <service android:name=".FloatingMenuService" android:exported="false"/>
+        <service android:name=".FloatingMenuService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-visible floating protection control overlay"/>
+        </service>
     </application>
 </manifest>

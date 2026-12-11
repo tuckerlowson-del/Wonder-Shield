@@ -1,0 +1,16 @@
+# Basic DNS ad/tracker blocklist. Subdomains are matched automatically.
+doubleclick.net
+googlesyndication.com
+googleadservices.com
+googleadservices.com
+adservice.google.com
+pagead2.googlesyndication.com
+adnxs.com
+adsrvr.org
+pubmatic.com
+openx.net
+taboola.com
+outbrain.com
+scorecardresearch.com
+amazon-adsystem.com
+unityads.unity3d.com

@@ -91,6 +91,15 @@ class VpnDnsService : VpnService() {
         if (udpLength < 20 || packet.size < ihl + udpLength) return null
         val query = packet.copyOfRange(ihl + 8, ihl + udpLength)
         if (query.size !in 12..4096 || (query[2].toInt() and 0x80) != 0) return null
+        val host = dnsQueryHost(query)
+        if (host.isNotBlank() && DomainPolicy.isAdHost(host)) {
+            BlockStats.recordAd(this, host)
+            return buildResponse(packet, ihl, blockedDnsResponse(query))
+        }
+        if (host.isNotBlank() && DomainPolicy.isBlocked(host)) {
+            BlockStats.recordSite(this, host)
+            return buildResponse(packet, ihl, blockedDnsResponse(query))
+        }
 
         // Retry the secondary Family endpoint if the primary resolver is unavailable.
         val answer = try {
@@ -103,7 +112,36 @@ class VpnDnsService : VpnService() {
                 try { forwardDnsUdp(query, PRIMARY_DNS) } catch (_: Exception) { servfail(query) }
             }
         }
+        if (host.isNotBlank() && (answer[3].toInt() and 0x0F) == 3) {
+            // Count resolver-confirmed NXDOMAIN filtering; it may include adult or other unsafe domains.
+            BlockStats.recordSite(this, host)
+        }
         return buildResponse(packet, ihl, answer)
+    }
+
+    private fun dnsQueryHost(query: ByteArray): String {
+        return try {
+            var offset = 12
+            val labels = mutableListOf<String>()
+            while (offset < query.size) {
+                val length = query[offset++].toInt() and 255
+                if (length == 0) break
+                if (length > 63 || offset + length > query.size) return ""
+                labels.add(String(query, offset, length, Charsets.US_ASCII))
+                offset += length
+            }
+            labels.joinToString(".").lowercase()
+        } catch (_: Exception) { "" }
+    }
+
+    private fun blockedDnsResponse(query: ByteArray): ByteArray {
+        val response = query.copyOf()
+        response[2] = ((response[2].toInt() and 1) or 0x80).toByte() // QR, preserve RD
+        response[3] = ((response[3].toInt() and 0x70) or 0x80 or 0x03).toByte() // RA + NXDOMAIN
+        response[6] = 0; response[7] = 0
+        response[8] = 0; response[9] = 0
+        response[10] = 0; response[11] = 0
+        return response
     }
 
     private fun forwardDnsUdp(query: ByteArray, address: String): ByteArray {

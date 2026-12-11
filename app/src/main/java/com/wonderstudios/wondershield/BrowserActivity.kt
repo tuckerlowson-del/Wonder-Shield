@@ -53,7 +53,13 @@ class BrowserActivity : Activity() {
             override fun shouldOverrideUrlLoading(view: WebView, url: String) = intercept(Uri.parse(url))
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                if (DomainPolicy.isBlocked(request.url.host.orEmpty())) {
+                val host = request.url.host.orEmpty()
+                if (DomainPolicy.isAdHost(host)) {
+                    BlockStats.recordAd(this@BrowserActivity, host)
+                    return WebResourceResponse("text/plain", "UTF-8", null)
+                }
+                if (DomainPolicy.isBlocked(host)) {
+                    BlockStats.recordSite(this@BrowserActivity, host)
                     return WebResourceResponse("text/plain", "UTF-8", null)
                 }
                 return super.shouldInterceptRequest(view, request)
@@ -77,7 +83,16 @@ class BrowserActivity : Activity() {
 
     private fun intercept(uri: Uri): Boolean {
         val host = uri.host.orEmpty().lowercase(Locale.ROOT)
-        if (DomainPolicy.isBlocked(host)) { showBlocked(); return true }
+        if (DomainPolicy.isAdHost(host)) {
+            BlockStats.recordAd(this, host)
+            showBlocked()
+            return true
+        }
+        if (DomainPolicy.isBlocked(host)) {
+            BlockStats.recordSite(this, host)
+            showBlocked()
+            return true
+        }
         return false
     }
 
