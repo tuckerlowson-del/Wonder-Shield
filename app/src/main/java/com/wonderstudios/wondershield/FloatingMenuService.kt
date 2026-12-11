@@ -96,11 +96,9 @@ class FloatingMenuService : Service() {
                 paint.strokeWidth = 3f * d
                 canvas.drawCircle(width / 2f, height / 2f, 28f * d, paint)
                 paint.style = Paint.Style.FILL
-                paint.color = Color.WHITE
-                paint.textAlign = Paint.Align.CENTER
-                paint.typeface = Typeface.create("sans-serif", Typeface.BOLD)
-                paint.textSize = 16f * d
-                canvas.drawText("W", width / 2f, height / 2f + 6f * d, paint)
+                val logo = androidx.core.content.ContextCompat.getDrawable(this@FloatingMenuService, R.drawable.wonder_shield_logo)
+                logo?.setBounds((width/2- dp(22)), (height/2- dp(22)), (width/2+ dp(22)), (height/2+ dp(22)))
+                logo?.draw(canvas)
                 return
             }
             val cx = width / 2f
@@ -131,10 +129,9 @@ class FloatingMenuService : Service() {
             }
             paint.color = Color.rgb(57, 217, 255)
             canvas.drawCircle(cx, cy, 29f * d, paint)
-            paint.color = Color.rgb(7, 17, 31)
-            paint.textSize = 14f * d
-            paint.textAlign = Paint.Align.CENTER
-            canvas.drawText("WS", cx, cy + 5f * d, paint)
+            val centerLogo = androidx.core.content.ContextCompat.getDrawable(this@FloatingMenuService, R.drawable.wonder_shield_logo)
+            centerLogo?.setBounds((cx - 25f*d).toInt(), (cy - 25f*d).toInt(), (cx + 25f*d).toInt(), (cy + 25f*d).toInt())
+            centerLogo?.draw(canvas)
         }
 
         private fun resize(open: Boolean) {

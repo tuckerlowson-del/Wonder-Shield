@@ -13,6 +13,8 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLSocket
@@ -97,10 +99,28 @@ class VpnDnsService : VpnService() {
             try {
                 forwardDnsOverTls(query, SECONDARY_DNS)
             } catch (_: Exception) {
-                servfail(query)
+                // Last-resort UDP fallback keeps ordinary browsing working if DoT is blocked.
+                try { forwardDnsUdp(query, PRIMARY_DNS) } catch (_: Exception) { servfail(query) }
             }
         }
         return buildResponse(packet, ihl, answer)
+    }
+
+    private fun forwardDnsUdp(query: ByteArray, address: String): ByteArray {
+        val socket = DatagramSocket()
+        try {
+            check(protect(socket)) { "Could not protect fallback DNS socket from VPN routing" }
+            socket.soTimeout = READ_TIMEOUT_MS
+            socket.connect(InetSocketAddress(address, 53))
+            socket.send(DatagramPacket(query, query.size))
+            val data = ByteArray(4096)
+            val packet = DatagramPacket(data, data.size)
+            socket.receive(packet)
+            require(packet.length >= 12) { "Invalid UDP DNS response" }
+            return packet.data.copyOf(packet.length)
+        } finally {
+            socket.close()
+        }
     }
 
     private fun forwardDnsOverTls(query: ByteArray, address: String): ByteArray {
