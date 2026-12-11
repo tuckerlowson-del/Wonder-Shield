@@ -57,14 +57,13 @@ class FloatingMenuService : Service() {
 
     private fun activateProtection() {
         if (VpnDnsService.isRunning) {
-            startService(Intent(this, VpnDnsService::class.java).setAction(VpnDnsService.ACTION_STOP))
-            Toast.makeText(this, "Protection turned off.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Protection is already active.", Toast.LENGTH_SHORT).show()
         } else if (VpnService.prepare(this) == null) {
             ContextCompat.startForegroundService(this,
                 Intent(this, VpnDnsService::class.java).setAction(VpnDnsService.ACTION_START))
             Toast.makeText(this, "Protection is starting.", Toast.LENGTH_SHORT).show()
         } else {
-            Toast.makeText(this, "Approve VPN permission in Wonder Shield to enable protection.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Open Wonder Shield to approve its VPN permission.", Toast.LENGTH_LONG).show()
             launchMain()
         }
     }
