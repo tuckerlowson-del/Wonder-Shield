@@ -1,0 +1,230 @@
+name: Production Android release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wondershield-production-release
+  cancel-in-progress: false
+
+jobs:
+  unsigned-build:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      version_code: ${{ steps.version.outputs.version_code }}
+    steps:
+      - name: Enforce trusted source ref
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REF" = refs/heads/main
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      - name: Check version code against every published release
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate --jq '.[] | [.tag_name, ([.assets[].name] | tojson)] | @tsv' \
+            "repos/$GITHUB_REPOSITORY/releases" |
+            python3 -c '
+          import json, re, sys
+          source = open("app/build.gradle.kts", encoding="utf-8").read()
+          configured = re.findall(r"(?m)^\s*versionCode\s*=\s*(\d+)\s*$", source)
+          if len(configured) != 1:
+              raise SystemExit("Expected exactly one literal app versionCode in app/build.gradle.kts")
+          current = int(configured[0])
+          prior = []
+          for line in sys.stdin:
+              tag, raw_assets = line.rstrip("\n").split("\t", 1)
+              assets = json.loads(raw_assets)
+              names = [n for n in assets if re.fullmatch(r"WonderShield-v[0-9]+\.apk", n)]
+              if len(names) != 1:
+                  raise SystemExit(f"Published release {tag!r} does not have exactly one versioned WonderShield APK; reconcile release history before proceeding")
+              asset_code = int(re.fullmatch(r"WonderShield-v([0-9]+)\.apk", names[0]).group(1))
+              tag_match = re.fullmatch(r"v([0-9]+)", tag)
+              if not tag_match or int(tag_match.group(1)) != asset_code:
+                  raise SystemExit(f"Published release {tag!r} does not agree with asset {names[0]!r}")
+              prior.append(asset_code)
+          if prior and current <= max(prior):
+              raise SystemExit(f"versionCode {current} is not greater than the highest published versionCode {max(prior)}")
+          print(f"Validated versionCode {current}; previous maximum: {max(prior) if prior else 'none'}")
+          print(f"version_code={current}", file=open(__import__("os").environ["GITHUB_OUTPUT"], "a", encoding="utf-8"))
+          '
+      - name: Build unsigned release APK
+        run: gradle :app:clean :app:assembleRelease --no-daemon
+      - name: Check unsigned APK exists
+        run: test -s app/build/outputs/apk/release/app-release-unsigned.apk
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: unsigned-apk-${{ steps.version.outputs.version_code }}
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  sign-and-publish:
+    needs: unsigned-build
+    if: needs.unsigned-build.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: android-production
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: unsigned-apk-${{ needs.unsigned-build.outputs.version_code }}
+          path: unsigned
+      - name: Align, sign and verify APK on clean runner
+        env:
+          WS_RELEASE_KEYSTORE_BASE64: ${{ secrets.WS_RELEASE_KEYSTORE_BASE64 }}
+          WS_RELEASE_STORE_PASSWORD: ${{ secrets.WS_RELEASE_STORE_PASSWORD }}
+          WS_RELEASE_KEY_ALIAS: ${{ secrets.WS_RELEASE_KEY_ALIAS }}
+          WS_RELEASE_KEY_PASSWORD: ${{ secrets.WS_RELEASE_KEY_PASSWORD }}
+          CERT_SHA256: ${{ vars.CERT_SHA256 }}
+          EXPECTED_VERSION_CODE: ${{ needs.unsigned-build.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          for name in WS_RELEASE_KEYSTORE_BASE64 WS_RELEASE_STORE_PASSWORD WS_RELEASE_KEY_ALIAS WS_RELEASE_KEY_PASSWORD CERT_SHA256; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Required android-production environment value $name is missing"
+              exit 1
+            fi
+          done
+          expected_pin="$(printf '%s' "$CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          if [[ ! "$expected_pin" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::CERT_SHA256 must be a 64-character SHA-256 certificate fingerprint"
+            exit 1
+          fi
+          key="$RUNNER_TEMP/wondershield-production.jks"
+          printf '%s' "$WS_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$key"
+          chmod 600 "$key"
+          test -s "$key"
+          unset WS_RELEASE_KEYSTORE_BASE64
+
+          # This helper reads all signing inputs from the environment, verifies the
+          # configured alias is the keystore's sole private-key entry, and prints only
+          # the public certificate fingerprint. apksigner can then safely auto-select it.
+          cat > "$RUNNER_TEMP/VerifyReleaseKey.java" <<'JAVA'
+          import java.io.FileInputStream;
+          import java.security.KeyStore;
+          import java.security.MessageDigest;
+          import java.security.cert.Certificate;
+          import java.util.Enumeration;
+          public class VerifyReleaseKey {
+            public static void main(String[] args) throws Exception {
+              String path = System.getenv("KEYSTORE_FILE");
+              String wanted = System.getenv("WS_RELEASE_KEY_ALIAS");
+              char[] password = System.getenv("WS_RELEASE_STORE_PASSWORD").toCharArray();
+              KeyStore ks = null;
+              Exception first = null;
+              for (String type : new String[] {"PKCS12", "JKS"}) {
+                try (FileInputStream in = new FileInputStream(path)) {
+                  KeyStore candidate = KeyStore.getInstance(type);
+                  candidate.load(in, password);
+                  ks = candidate;
+                  break;
+                } catch (Exception e) { if (first == null) first = e; }
+              }
+              if (ks == null) throw first;
+              int privateKeys = 0;
+              String onlyAlias = null;
+              Enumeration<String> aliases = ks.aliases();
+              while (aliases.hasMoreElements()) {
+                String alias = aliases.nextElement();
+                if (ks.isKeyEntry(alias)) { privateKeys++; onlyAlias = alias; }
+              }
+              if (privateKeys != 1 || !onlyAlias.equals(wanted))
+                throw new IllegalStateException("Keystore must contain exactly the configured single private-key entry");
+              Certificate cert = ks.getCertificate(onlyAlias);
+              byte[] digest = MessageDigest.getInstance("SHA-256").digest(cert.getEncoded());
+              StringBuilder hex = new StringBuilder();
+              for (byte b : digest) hex.append(String.format("%02x", b & 0xff));
+              System.out.println(hex);
+            }
+          }
+          JAVA
+          export KEYSTORE_FILE="$key"
+          javac "$RUNNER_TEMP/VerifyReleaseKey.java"
+          key_pin="$(java -cp "$RUNNER_TEMP" VerifyReleaseKey)"
+          if [[ "$key_pin" != "$expected_pin" ]]; then
+            echo "::error::Configured keystore certificate does not match pinned CERT_SHA256"
+            exit 1
+          fi
+
+          unsigned_apk=unsigned/app-release-unsigned.apk
+          test -s "$unsigned_apk"
+          build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -V | tail -n 1)"
+          test -n "$build_tools"
+          tools="$ANDROID_HOME/build-tools/$build_tools"
+          aligned="$RUNNER_TEMP/app-release-aligned.apk"
+          signed="$RUNNER_TEMP/app-release-signed.apk"
+          "$tools/zipalign" -f -p 4 "$unsigned_apk" "$aligned"
+          "$tools/apksigner" sign --ks "$key" \
+            --ks-pass env:WS_RELEASE_STORE_PASSWORD \
+            --key-pass env:WS_RELEASE_KEY_PASSWORD \
+            --out "$signed" "$aligned"
+
+          python3 - "$signed" "$tools/aapt" "$tools/apksigner" "$expected_pin" "$EXPECTED_VERSION_CODE" <<'PY'
+          import os, re, subprocess, sys
+          apk, aapt, apksigner, expected_pin, expected_code = sys.argv[1:]
+          data = subprocess.check_output([aapt, "dump", "badging", apk], text=True)
+          match = re.search(r"^package: name='([^']+)' versionCode='(\d+)'", data, re.M)
+          if not match:
+              raise SystemExit("Could not read package name/versionCode from signed APK")
+          package, code = match.group(1), int(match.group(2))
+          if package != "com.wonderstudios.wondershield":
+              raise SystemExit(f"Unexpected production applicationId: {package}")
+          if code != int(expected_code):
+              raise SystemExit(f"Signed APK versionCode {code} does not match checked versionCode {expected_code}")
+          result = subprocess.run([apksigner, "verify", "--verbose", "--print-certs", apk], text=True, capture_output=True)
+          if result.returncode:
+              raise SystemExit("apksigner verification failed: " + result.stderr)
+          cert = re.search(r"Signer #1 certificate SHA-256 digest: ([0-9a-fA-F:]+)", result.stdout + result.stderr)
+          if not cert:
+              raise SystemExit("apksigner did not report a SHA-256 signer certificate digest")
+          actual_pin = cert.group(1).replace(":", "").lower()
+          if actual_pin != expected_pin:
+              raise SystemExit("APK signing certificate does not match pinned CERT_SHA256")
+          print(f"Verified package={package}, versionCode={code}, pinned signer SHA-256={actual_pin}")
+          PY
+          asset="WonderShield-v${EXPECTED_VERSION_CODE}.apk"
+          cp "$signed" "$asset"
+          echo "asset=$asset" >> "$GITHUB_OUTPUT"
+      - name: Guard tag and publish verified APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_CODE: ${{ needs.unsigned-build.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          tag="v${VERSION_CODE}"
+          asset="WonderShield-v${VERSION_CODE}.apk"
+          test -s "$asset"
+          if response="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" 2>&1)"; then
+            echo "::error::Tag $tag already exists; refusing to publish"
+            exit 1
+          else
+            status=$?
+            if [[ "$response" != *"HTTP 404"* ]]; then
+              echo "::error::Could not safely determine whether tag $tag exists (HTTP/API check failed)"
+              exit "$status"
+            fi
+          fi
+          gh release create "$tag" "$asset" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Wonder Shield v${VERSION_CODE}" \
+            --notes "Production-signed Wonder Shield Android APK. versionCode: ${VERSION_CODE}."
