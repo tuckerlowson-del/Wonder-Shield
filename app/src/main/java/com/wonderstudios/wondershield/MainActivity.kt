@@ -118,6 +118,30 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                LaunchedEffect(Unit) {
+                    if (packageName == UpdateManager.PRODUCTION_PACKAGE_ID) {
+                        updateBusy = true
+                        updateStatus = "Checking the latest GitHub release…"
+                        updateExecutor.execute {
+                            when (val result = UpdateManager.checkLatest(this@MainActivity)) {
+                                is ReleaseCheckResult.Available -> runOnUiThread {
+                                    availableUpdate = result.update
+                                    updateStatus = "Installed version code ${result.installedVersionCode}; a newer release is available. Verify the APK before installing."
+                                    updateBusy = false
+                                }
+                                is ReleaseCheckResult.Current -> runOnUiThread {
+                                    updateStatus = "Wonder Shield is up to date (version code ${result.installedVersionCode})."
+                                    updateBusy = false
+                                }
+                                is ReleaseCheckResult.Failed -> runOnUiThread {
+                                    updateStatus = "Automatic update check stopped safely: ${result.reason}"
+                                    updateBusy = false
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Surface(Modifier.fillMaxSize(), color = Color(0xFF07111F)) {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Text("WONDER STUDIOS", color = Color(0xFF39D9FF), style = MaterialTheme.typography.labelLarge)
@@ -143,7 +167,7 @@ class MainActivity : ComponentActivity() {
                                                 when (val result = UpdateManager.checkLatest(this@MainActivity)) {
                                                     is ReleaseCheckResult.Available -> runOnUiThread {
                                                         availableUpdate = result.update
-                                                        updateStatus = "Installed version code ${result.installedVersionCode}; a newer verified release is available."
+                                                        updateStatus = "Installed version code ${result.installedVersionCode}; a newer release is available. Verify the APK before installing."
                                                         updateBusy = false
                                                     }
                                                     is ReleaseCheckResult.Current -> runOnUiThread {
