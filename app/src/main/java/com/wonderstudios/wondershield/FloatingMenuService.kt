@@ -1,6 +1,10 @@
 package com.wonderstudios.wondershield
 
 import android.app.Service
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.os.Handler
+import android.os.Looper
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -78,6 +82,14 @@ class FloatingMenuService : Service() {
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    private fun playMenuClickSound() {
+        runCatching {
+            val tone = ToneGenerator(AudioManager.STREAM_SYSTEM, 65)
+            tone.startTone(ToneGenerator.TONE_PROP_ACK, 90)
+            Handler(Looper.getMainLooper()).postDelayed({ tone.release() }, 140)
+        }
+    }
 
     private fun activateProtection() {
         if (VpnDnsService.isRunning) {
@@ -186,6 +198,7 @@ class FloatingMenuService : Service() {
                     return true
                 }
                 MotionEvent.ACTION_UP -> {
+                    playMenuClickSound()
                     if (!expanded) {
                         if (!dragged) resize(true)
                     } else {
