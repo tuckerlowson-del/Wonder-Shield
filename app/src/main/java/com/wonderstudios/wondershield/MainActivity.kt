@@ -213,10 +213,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (::class.java.isInstance(this)) {
-            // Refresh service state when returning from Android permission/settings screens.
-            window.decorView.post { }
-        }
+        refreshUi?.invoke()
     }
 }
 
