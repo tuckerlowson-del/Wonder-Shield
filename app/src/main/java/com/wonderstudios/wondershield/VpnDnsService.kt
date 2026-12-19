@@ -92,7 +92,7 @@ class VpnDnsService : VpnService() {
         val query = packet.copyOfRange(ihl + 8, ihl + udpLength)
         if (query.size !in 12..4096 || (query[2].toInt() and 0x80) != 0) return null
         val host = dnsQueryHost(query)
-        if (host.isNotBlank() && DomainPolicy.isAdHost(host)) {
+        if (host.isNotBlank() && DomainPolicy.isAdBlockingEnabled(this) && DomainPolicy.isAdHost(host)) {
             BlockStats.recordAd(this, host)
             return buildResponse(packet, ihl, blockedDnsResponse(query))
         }

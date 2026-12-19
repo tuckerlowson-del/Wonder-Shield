@@ -6,6 +6,8 @@ import java.util.Locale
 object DomainPolicy {
     private const val PREFS = "wonder_shield_personal_blocklist"
     private const val PERSONAL = "domains"
+    private const val SETTINGS = "wonder_shield_settings"
+    private const val ADS_ENABLED = "ads_enabled"
     @Volatile private var loaded = false
     @Volatile private var blocked: Set<String> = emptySet()
     @Volatile private var adBlocked: Set<String> = emptySet()
@@ -20,13 +22,30 @@ object DomainPolicy {
         loaded = true
     }
 
+    fun isAdBlockingEnabled(context: Context): Boolean =
+        context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE).getBoolean(ADS_ENABLED, true)
+
+    fun setAdBlockingEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE).edit()
+            .putBoolean(ADS_ENABLED, enabled).apply()
+    }
+
     @Synchronized fun addPersonalDomain(context: Context, raw: String): Boolean {
         load(context)
         val domain = normalize(raw)
-        if (domain.isBlank() || !domain.contains('.') || domain.contains(' ') ||
-            domain.startsWith('.') || domain.endsWith('.') ||
-            !domain.all { it.isLetterOrDigit() || it == '.' || it == '-' }) return false
+        if (!isValidDomain(domain)) return false
         val updated = personalBlocked.toMutableSet().apply { add(domain) }
+        personalBlocked = updated
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putStringSet(PERSONAL, updated).apply()
+        return true
+    }
+
+    @Synchronized fun removePersonalDomain(context: Context, raw: String): Boolean {
+        load(context)
+        val domain = normalize(raw)
+        if (!personalBlocked.contains(domain)) return false
+        val updated = personalBlocked.toMutableSet().apply { remove(domain) }
         personalBlocked = updated
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putStringSet(PERSONAL, updated).apply()
@@ -35,10 +54,19 @@ object DomainPolicy {
 
     fun personalDomains(): Set<String> = personalBlocked.toSet()
 
+    private fun isValidDomain(domain: String): Boolean {
+        if (domain.length !in 1..253 || !domain.contains('.') || domain.startsWith('.') || domain.endsWith('.')) return false
+        return domain.split('.').all { label ->
+            label.isNotEmpty() && label.length <= 63 &&
+                label.first().isLetterOrDigit() && label.last().isLetterOrDigit() &&
+                label.all { it.isLetterOrDigit() || it == '-' }
+        }
+    }
+
     private fun loadList(context: Context, file: String): Set<String> = runCatching {
         context.assets.open(file).bufferedReader().useLines { lines ->
             lines.map { normalize(it.substringBefore("#")) }
-                .filter { it.isNotBlank() && it.contains('.') && !it.contains(' ') }.toSet()
+                .filter { it.isNotBlank() && isValidDomain(it) }.toSet()
         }
     }.getOrDefault(emptySet())
 
