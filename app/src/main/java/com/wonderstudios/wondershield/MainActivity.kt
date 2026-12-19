@@ -29,7 +29,7 @@ private val Cyan = Color(0xFF53DFFF)
 private val Muted = Color(0xFF9EB2C8)
 private val Green = Color(0xFF62E6B2)
 
-class MainActivity : ComponentActivity() {
+class MainActivity : ComponentActivity() {\n    private var refreshUi: (() -> Unit)? = null
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         DomainPolicy.load(this)
@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
                 var customDomain by remember { mutableStateOf("") }
                 var personalDomains by remember { mutableStateOf(DomainPolicy.personalDomains()) }
                 var adsEnabled by remember { mutableStateOf(DomainPolicy.isAdBlockingEnabled(this@MainActivity)) }
-                var overlayEnabled by remember { mutableStateOf(Settings.canDrawOverlays(this@MainActivity)) }
+                var overlayEnabled by remember { mutableStateOf(Settings.canDrawOverlays(this@MainActivity)) }\n                refreshUi = {\n                    active = VpnDnsService.isRunning\n                    overlayEnabled = Settings.canDrawOverlays(this@MainActivity)\n                }
 
                 DisposableEffect(Unit) {
                     val prefs = getSharedPreferences("wonder_shield_block_stats", MODE_PRIVATE)
