@@ -54,7 +54,7 @@ class BrowserActivity : Activity() {
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 val host = request.url.host.orEmpty()
-                if (DomainPolicy.isAdHost(host)) {
+                if (DomainPolicy.isAdBlockingEnabled(this@BrowserActivity) && DomainPolicy.isAdHost(host)) {
                     BlockStats.recordAd(this@BrowserActivity, host)
                     return WebResourceResponse("text/plain", "UTF-8", null)
                 }
@@ -83,7 +83,7 @@ class BrowserActivity : Activity() {
 
     private fun intercept(uri: Uri): Boolean {
         val host = uri.host.orEmpty().lowercase(Locale.ROOT)
-        if (DomainPolicy.isAdHost(host)) {
+        if (DomainPolicy.isAdBlockingEnabled(this@BrowserActivity) && DomainPolicy.isAdHost(host)) {
             BlockStats.recordAd(this, host)
             showBlocked()
             return true
