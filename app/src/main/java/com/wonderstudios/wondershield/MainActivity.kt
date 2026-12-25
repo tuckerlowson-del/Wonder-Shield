@@ -81,6 +81,19 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         }
+                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF10243A))) {
+                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Android system protection", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "For stronger protection, open Android VPN settings, select Wonder Shield, enable Always-on VPN, then enable Block connections without VPN if Android offers it. These are Android system controls and remain visible to you.",
+                                    color = Color(0xFFB8C7D9), style = MaterialTheme.typography.bodySmall
+                                )
+                                OutlinedButton(
+                                    onClick = { startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Open Android VPN settings") }
+                            }
+                        }
                         Button(onClick = { startActivity(Intent(this@MainActivity, BrowserActivity::class.java)) },
                             modifier = Modifier.fillMaxWidth()) { Text("Open Wonder Shield Browser") }
                         Button(onClick = {
@@ -131,7 +144,7 @@ class MainActivity : ComponentActivity() {
                         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF10243A))) {
                             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("Protection layers", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                                Text("• Cloudflare Family DNS over TLS with resolver fallback", color = Color(0xFFCAD6E2))
+                                Text("• Encrypted Cloudflare Family DNS over TLS with resolver fallback", color = Color(0xFFCAD6E2))
                                 Text("• Local domain override list", color = Color(0xFFCAD6E2))
                                 Text("• Browser navigation and subresource domain checks", color = Color(0xFFCAD6E2))
                                 Text("• Google SafeSearch is requested for searches in the built-in browser", color = Color(0xFFCAD6E2))
@@ -139,7 +152,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         Text("Android 8+ • One APK • No browsing-history upload", color = Color(0xFF8296AD), style = MaterialTheme.typography.bodySmall)
-                        Text("Important: DNS filtering does not inspect images, videos or captions inside other apps. Some apps and encrypted DNS routes may bypass domain filtering. Android's system settings remain in control of VPN permissions and uninstalling apps.",
+                        Text("Important: DNS filtering does not inspect images, videos or captions inside other apps. Some apps and encrypted DNS routes may bypass domain filtering. Android's system settings remain in control of VPN permissions and app removal. Wonder Shield cannot make itself impossible to uninstall.",
                             color = Color(0xFF8296AD), style = MaterialTheme.typography.bodySmall)
                     }
                 }

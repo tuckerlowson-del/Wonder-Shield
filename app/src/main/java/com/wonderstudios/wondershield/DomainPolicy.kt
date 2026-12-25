@@ -1,6 +1,7 @@
 package com.wonderstudios.wondershield
 
 import android.content.Context
+import java.net.IDN
 import java.util.Locale
 
 object DomainPolicy {
@@ -22,11 +23,19 @@ object DomainPolicy {
 
     @Synchronized fun addPersonalDomain(context: Context, raw: String): Boolean {
         load(context)
-        val domain = normalize(raw)
-        if (domain.isBlank() || !domain.contains('.') || domain.contains(' ') ||
-            domain.startsWith('.') || domain.endsWith('.') ||
-            !domain.all { it.isLetterOrDigit() || it == '.' || it == '-' }) return false
+        val domain = normalizeDomain(raw) ?: return false
         val updated = personalBlocked.toMutableSet().apply { add(domain) }
+        personalBlocked = updated
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putStringSet(PERSONAL, updated).apply()
+        return true
+    }
+
+    @Synchronized fun removePersonalDomain(context: Context, raw: String): Boolean {
+        load(context)
+        val domain = normalizeDomain(raw) ?: return false
+        val updated = personalBlocked.toMutableSet()
+        if (!updated.remove(domain)) return false
         personalBlocked = updated
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putStringSet(PERSONAL, updated).apply()
@@ -37,15 +46,33 @@ object DomainPolicy {
 
     private fun loadList(context: Context, file: String): Set<String> = runCatching {
         context.assets.open(file).bufferedReader().useLines { lines ->
-            lines.map { normalize(it.substringBefore("#")) }
+            lines.map { normalizeHost(it.substringBefore("#")) }
                 .filter { it.isNotBlank() && it.contains('.') && !it.contains(' ') }.toSet()
         }
     }.getOrDefault(emptySet())
 
-    private fun normalize(host: String) = host.trim().trimEnd('.').lowercase(Locale.ROOT)
+    private fun normalizeHost(host: String): String =
+        host.trim().trimEnd('.').lowercase(Locale.ROOT)
+
+    internal fun normalizeDomain(raw: String): String? {
+        val candidate = raw.trim().trimEnd('.')
+        if (candidate.isBlank() || candidate.contains("://") || candidate.any { it.isWhitespace() || it == '/' || it == ':' }) return null
+        val ascii = runCatching { IDN.toASCII(candidate, IDN.USE_STD3_ASCII_RULES) }.getOrNull() ?: return null
+        val domain = ascii.lowercase(Locale.ROOT)
+        if (domain.length > 253 || !domain.contains('.')) return null
+        val labels = domain.split('.')
+        if (labels.size < 2 || labels.any { label ->
+                label.isEmpty() || label.length > 63 ||
+                    !label.first().isLetterOrDigit() || !label.last().isLetterOrDigit() ||
+                    label.any { !(it.isLetterOrDigit() || it == '-') }
+            }) return null
+        return domain
+    }
+
+    internal fun isValidDomain(raw: String): Boolean = normalizeDomain(raw) != null
 
     private fun matches(host: String, domains: Set<String>): Boolean {
-        var value = normalize(host)
+        var value = normalizeHost(host)
         if (value.isBlank()) return false
         while (value.isNotEmpty()) {
             if (domains.contains(value)) return true

@@ -102,19 +102,16 @@ class VpnDnsService : VpnService() {
         }
 
         // Retry the secondary Family endpoint if the primary resolver is unavailable.
+        // Keep DNS upstream encrypted. If both DoT resolvers fail, fail closed with
+        // SERVFAIL rather than silently downgrading the user's DNS traffic to plaintext UDP.
         val answer = try {
             forwardDnsOverTls(query, PRIMARY_DNS)
         } catch (_: Exception) {
             try {
                 forwardDnsOverTls(query, SECONDARY_DNS)
             } catch (_: Exception) {
-                // Last-resort UDP fallback keeps ordinary browsing working if DoT is blocked.
-                try { forwardDnsUdp(query, PRIMARY_DNS) } catch (_: Exception) { servfail(query) }
+                servfail(query)
             }
-        }
-        if (host.isNotBlank() && (answer[3].toInt() and 0x0F) == 3) {
-            // Count resolver-confirmed NXDOMAIN filtering; it may include adult or other unsafe domains.
-            BlockStats.recordSite(this, host)
         }
         return buildResponse(packet, ihl, answer)
     }
@@ -183,7 +180,10 @@ class VpnDnsService : VpnService() {
                 val input = DataInputStream(ssl.inputStream)
                 val length = input.readUnsignedShort()
                 require(length in 12..4096) { "Invalid DNS-over-TLS response length" }
-                return ByteArray(length).also { input.readFully(it) }
+                val response = ByteArray(length).also { input.readFully(it) }
+                require(response[0] == query[0] && response[1] == query[1]) { "Mismatched DNS transaction ID" }
+                require((response[2].toInt() and 0x80) != 0) { "Upstream packet is not a DNS response" }
+                return response
             } finally {
                 ssl.close()
             }
